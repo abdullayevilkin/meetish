@@ -55,13 +55,17 @@ async function clear(id) {
     cursor = r.has_more ? r.next_cursor : undefined;
   } while (cursor);
 }
+const prep = (md) =>
+  md.replace(/<summary>([\s\S]*?)<\/summary>/gi, (_, t) => `\n**${t.trim()}**\n`).replace(/<\/?details[^>]*>/gi, "\n");
+const failed = [];
 const pages = await childPages();
 
 for (const path of changed) {
   if (!existsSync(path)) continue;
+  try {
   const title = titleOf(path);
   const src = `https://github.com/${repo}/blob/${branch}/${path}`;
-  const blocks = markdownToBlocks(`_Mənbə: [${path}](${src}). Avtomatik köçürülür, Notion-da əl ilə dəyişmə._\n\n` + readFileSync(path, "utf8"));
+  const blocks = markdownToBlocks(`_Mənbə: [${path}](${src}). Avtomatik köçürülür, Notion-da əl ilə dəyişmə._\n\n` + prep(readFileSync(path, "utf8")));
   let id = pages.get(title);
   if (id) await clear(id);
   else {
@@ -75,8 +79,10 @@ for (const path of changed) {
   for (let i = 0; i < blocks.length; i += 100)
     await notion.blocks.children.append({ block_id: id, children: blocks.slice(i, i + 100) });
   console.log(`OK ${path} -> ${title} (${blocks.length} blok)`);
+  } catch (e) { failed.push(path); console.error(`XƏTA ${path}: ${e.message}`); }
 }
 for (const path of deleted) {
   const id = pages.get(titleOf(path));
   if (id) { await notion.pages.update({ page_id: id, archived: true }); console.log(`ARXİV ${path}`); }
 }
+if (failed.length) { console.error(`Alınmadı: ${failed.join(", ")}`); process.exit(1); }
